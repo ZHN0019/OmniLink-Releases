@@ -1,2 +1,18 @@
-# OmniLink-Releases
-Signed OmniLink installers and public connection recovery manifests. Source code is maintained separately.
+# OmniLink 公共分发
+
+这里分发 OmniLink 的 Windows、Linux x64/ARM64 安装包及独立中控更新，主源码仓库保持私有。
+
+[下载最新版本](https://github.com/ZHN0019/OmniLink-Releases/releases/latest)
+
+- Windows：`x64-setup.exe`；Ubuntu 22.04/24.04 x64 首次安装或离线旧版迁移：`amd64.deb`，使用系统图形安装器打开。
+- 已具备独立更新能力的客户端可在连接设置中检查更新；中控失联时自动使用此公开源。中控仍通过单独操作更新。
+- 客户端安装前验证固定发布公钥、签名中的版本与文件用途。`.sig` 是相应文件的签名，`latest.json` 为更新索引。
+- 每个版本包含内置 RustDesk 的对应源码、固定补丁、子模块、构建说明和第三方许可证。其上游版本、源码提交和依赖均固定。
+
+## 连接恢复
+
+中控软件可将公开地址和公开 CA 发布到 `connections/<不可逆集群标识>.json`。客户端利用本来就持有的集群秘密在本地验证用途隔离的 HMAC-SHA256 认证、版本递增及有效期，并验证新中控的 TLS 和集群准入后采用。没有已发布的可达地址时，连接恢复不会创建服务器或网络通道。
+
+公开配置不含全局密码、CLUSTER_SECRET、私钥、设备密码、设备清单或 GitHub 凭据。安装包签名使用独立发布密钥；客户端不持有该私钥，也不需要 GitHub 令牌。
+
+跨校园网与公司网可在 OmniLink 中准备并登录 Tailscale，或连接自建公网中控。首次第三方账号登录由用户在浏览器完成。
