@@ -89,6 +89,12 @@ with (args.source/'src/kcp_stream.rs').open('a',encoding='utf-8') as file:
 replace('src/rendezvous_mediator.rs', 'socket: Arc<tokio::net::UdpSocket>,',
         'socket: Arc<hbb_common::omnilink_udp::UdpSocket>,')
 
+# Direct access is exposed only by the authenticated userspace core. Opening the
+# embedded engine must never create an additional listener on the physical LAN.
+replace('src/rendezvous_mediator.rs',
+        'match hbb_common::tcp::listen_any(port as _).await {',
+        'match hbb_common::tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port as u16)).await {')
+
 # A no-op here stops automatic tray respawns on Linux as well as explicit --tray.
 # Keep the upstream implementation available for reviewing the exact delta.
 replace('src/tray.rs', 'pub fn start_tray() {', '''pub fn start_tray() {
