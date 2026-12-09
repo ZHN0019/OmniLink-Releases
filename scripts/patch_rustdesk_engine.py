@@ -19,13 +19,75 @@ def replace(path, old, new):
 # stops. Existing proxy files and the rollback engine remain unchanged.
 adapter = Path(__file__).with_name('rustdesk_network_adapter.rs')
 (args.source/'libs/hbb_common/src/omnilink_network.rs').write_text(adapter.read_text(encoding='utf-8'),encoding='utf-8')
+datagrams = Path(__file__).with_name('rustdesk_datagram_adapter.rs')
+(args.source/'libs/hbb_common/src/omnilink_udp.rs').write_text(datagrams.read_text(encoding='utf-8'),encoding='utf-8')
 with (args.source/'libs/hbb_common/src/lib.rs').open('a',encoding='utf-8') as file:
-    file.write('\nmod omnilink_network;\n')
-replace('libs/hbb_common/src/config.rs', '    pub fn get_socks() -> Option<Socks5Server> {', '''    pub fn get_socks() -> Option<Socks5Server> {
-        if let Some(proxy) = crate::omnilink_network::socks() { return Some(proxy); }''')
+    file.write('\nmod omnilink_network;\npub mod omnilink_udp;\n')
 replace('libs/hbb_common/src/config.rs', '    pub fn get_network_type() -> NetworkType {', '''    pub fn get_network_type() -> NetworkType {
-        // The initial embedded adapter intentionally uses authenticated TCP relay.
-        if crate::omnilink_network::socks().is_some() { return NetworkType::ProxySocks; }''')
+        // Older local cores retain their authenticated TCP fallback.
+        if crate::omnilink_network::tcp_only() { return NetworkType::ProxySocks; }''')
+replace('libs/hbb_common/src/socket_client.rs',
+        'use tokio::net::{ToSocketAddrs, UdpSocket};',
+        'use tokio::net::ToSocketAddrs;\nuse crate::omnilink_udp::UdpSocket;')
+replace('libs/hbb_common/src/socket_client.rs', '''    if let Some(conf) = Config::get_socks() {
+        return Ok(Stream::Tcp(''', '''    if let Some(conf) = crate::omnilink_network::socks_for(&target.to_string()).or_else(Config::get_socks) {
+        return Ok(Stream::Tcp(''')
+replace('libs/hbb_common/src/socket_client.rs', '''async fn test_target(target: &str) -> ResultType<SocketAddr> {
+''', '''async fn test_target(target: &str) -> ResultType<SocketAddr> {
+    if let Ok(address) = target.parse::<SocketAddr>() {
+        if crate::omnilink_network::binding_for(address).is_some() { return Ok(address); }
+    }
+''')
+replace('libs/hbb_common/src/socket_client.rs', ''') -> ResultType<(FramedSocket, TargetAddr<'static>)> {
+''', ''') -> ResultType<(FramedSocket, TargetAddr<'static>)> {
+    if let Ok(address) = target.parse::<SocketAddr>() {
+        if crate::omnilink_network::binding_for(address).is_some_and(|binding| binding.datagrams) {
+            return Ok((FramedSocket::new_omnilink(address).await?, address.into_target_addr()?.to_owned()));
+        }
+    }
+''')
+replace('libs/hbb_common/src/socket_client.rs', ''') -> ResultType<Option<(FramedSocket, TargetAddr<'static>)>> {
+''', ''') -> ResultType<Option<(FramedSocket, TargetAddr<'static>)>> {
+    if let Ok(address) = target.parse::<SocketAddr>() {
+        if crate::omnilink_network::binding_for(address).is_some_and(|binding| binding.datagrams) {
+            return Ok(Some((FramedSocket::new_omnilink(address).await?, address.into_target_addr()?.to_owned())));
+        }
+    }
+''')
+replace('libs/hbb_common/src/udp.rs', '''pub enum FramedSocket {
+''', '''pub enum FramedSocket {
+    Omni(crate::omnilink_udp::UdpSocket),
+''')
+replace('libs/hbb_common/src/udp.rs', '''impl FramedSocket {
+''', '''impl FramedSocket {
+    pub async fn new_omnilink(address: SocketAddr) -> ResultType<Self> {
+        let socket = crate::omnilink_udp::UdpSocket::bind(crate::config::Config::get_any_listen_addr(address.is_ipv4())).await?;
+        socket.connect(address).await?;
+        Ok(Self::Omni(socket))
+    }
+''')
+replace('libs/hbb_common/src/udp.rs', '''            Self::ProxySocks(f) => f.send((send_data, addr)).await?,''', '''            Self::Omni(f) => match addr { TargetAddr::Ip(address) => { f.send_to(&send_data, address).await?; }, _ => return Err(anyhow!("Overlay datagrams require an explicit IP")), },
+            Self::ProxySocks(f) => f.send((send_data, addr)).await?,''')
+replace('libs/hbb_common/src/udp.rs', '''            Self::ProxySocks(f) => f.send((Bytes::from(msg), addr)).await?,''', '''            Self::Omni(f) => match addr { TargetAddr::Ip(address) => { f.send_to(msg, address).await?; }, _ => return Err(anyhow!("Overlay datagrams require an explicit IP")), },
+            Self::ProxySocks(f) => f.send((Bytes::from(msg), addr)).await?,''')
+replace('libs/hbb_common/src/udp.rs', '''            Self::ProxySocks(f) => match f.next().await {''', '''            Self::Omni(f) => {
+                let mut bytes = vec![0;65507];
+                match f.recv_from(&mut bytes).await {
+                    Ok((length,address)) => Some(Ok((BytesMut::from(&bytes[..length]), address.into_target_addr().ok()?.to_owned()))),
+                    Err(error) => Some(Err(anyhow!(error))),
+                }
+            },
+            Self::ProxySocks(f) => match f.next().await {''')
+for path in ['src/common.rs', 'src/client.rs']:
+    replace(path, '        net::UdpSocket,', '')
+    with (args.source/path).open('a',encoding='utf-8') as file:
+        file.write('\nuse hbb_common::omnilink_udp::UdpSocket;\n')
+replace('src/kcp_stream.rs', 'tokio::{self, net::UdpSocket, sync::mpsc, sync::oneshot}',
+        'tokio::{self, sync::mpsc, sync::oneshot}')
+with (args.source/'src/kcp_stream.rs').open('a',encoding='utf-8') as file:
+    file.write('\nuse hbb_common::omnilink_udp::UdpSocket;\n')
+replace('src/rendezvous_mediator.rs', 'socket: Arc<tokio::net::UdpSocket>,',
+        'socket: Arc<hbb_common::omnilink_udp::UdpSocket>,')
 
 # A no-op here stops automatic tray respawns on Linux as well as explicit --tray.
 # Keep the upstream implementation available for reviewing the exact delta.

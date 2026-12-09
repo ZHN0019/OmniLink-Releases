@@ -106,20 +106,21 @@ result=subprocess.run([str(executable),'--version'],capture_output=True,timeout=
 assert result.returncode==0 and b'1.5.3' in result.stdout,'Patched runtime version smoke test failed'
 result=subprocess.run([str(executable),'--tray'],capture_output=True,timeout=5,env=env)
 assert result.returncode==0,'Patched tray entry must exit without a resident process'
-metadata={'engine_version':'1.5.3-omnilink.3','platform':args.platform,'source_commit':'95cca3f661f635b3cc85c04935fe8d96d8f432ef','upstream_sha256':expected,'abi_exports_checked':len(required),'tray':'disabled','files':{str(p.relative_to(runtime)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in runtime.rglob('*') if p.is_file()}}
+metadata={'engine_version':'1.5.3-omnilink.4','platform':args.platform,'source_commit':'95cca3f661f635b3cc85c04935fe8d96d8f432ef','upstream_sha256':expected,'abi_exports_checked':len(required),'tray':'disabled','files':{str(p.relative_to(runtime)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in runtime.rglob('*') if p.is_file()}}
 (runtime/'omnilink-engine.json').write_text(json.dumps(metadata,indent=2),encoding='utf-8')
 license_file=next(p for p in source.iterdir() if p.name in ('LICENSE','LICENCE'))
 shutil.copy2(license_file,runtime/'LICENSE.RustDesk')
-patch=subprocess.check_output(['git','diff','--','src/tray.rs','src/common.rs','src/platform/windows.rs','src/server/connection.rs','Cargo.toml'],cwd=source)
+patch=subprocess.check_output(['git','diff','--','src/tray.rs','src/common.rs','src/platform/windows.rs','src/server/connection.rs','src/client.rs','src/rendezvous_mediator.rs','src/kcp_stream.rs','Cargo.toml'],cwd=source)
 (runtime/'OMNILINK-SOURCE.patch').write_bytes(patch)
 common=source/'libs/hbb_common'
-common_patch=subprocess.check_output(['git','diff','--','src/config.rs','src/lib.rs'],cwd=common)
+common_patch=subprocess.check_output(['git','diff','--','src/config.rs','src/lib.rs','src/socket_client.rs','src/udp.rs'],cwd=common)
 assert b'omnilink_network' in common_patch, 'Missing userspace transport source patch'
 (runtime/'OMNILINK-HBB-COMMON.patch').write_bytes(common_patch)
 shutil.copy2(common/'src/omnilink_network.rs',runtime/'OMNILINK-NETWORK-ADAPTER.rs')
+shutil.copy2(common/'src/omnilink_udp.rs',runtime/'OMNILINK-DATAGRAM-ADAPTER.rs')
 (runtime/'SOURCE.txt').write_text('RustDesk OSS 1.5.3; AGPL-3.0. Source: https://github.com/rustdesk/rustdesk/tree/'+metadata['source_commit']+'\nApply OMNILINK-SOURCE.patch. Build instructions and pinned dependencies are in OmniLink scripts and remote-engine-build.yml.\n',encoding='utf-8')
 with (runtime/'SOURCE.txt').open('a',encoding='utf-8') as description:
-    description.write('In libs/hbb_common apply OMNILINK-HBB-COMMON.patch and copy OMNILINK-NETWORK-ADAPTER.rs to src/omnilink_network.rs. The adapter reads an expiring private local descriptor; it never persists proxy settings.\n')
+    description.write('In libs/hbb_common apply OMNILINK-HBB-COMMON.patch, copy OMNILINK-NETWORK-ADAPTER.rs to src/omnilink_network.rs and OMNILINK-DATAGRAM-ADAPTER.rs to src/omnilink_udp.rs. The adapters read an expiring private local descriptor, scope routes to explicit overlay targets and never persist proxy settings.\n')
 archive=out/f'omnilink-remote-engine-{args.platform}.zip'
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as output:
     for path in sorted(runtime.rglob('*')):

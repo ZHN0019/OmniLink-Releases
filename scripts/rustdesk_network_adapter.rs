@@ -52,10 +52,33 @@ fn path() -> Option<PathBuf> {
     Some(profile.join("embedded-network/native-engine.json"))
 }
 
-pub(crate) fn socks() -> Option<Socks5Server> {
+pub(crate) struct Binding {
+    pub server: Socks5Server,
+    pub datagrams: bool,
+}
+pub(crate) fn tailnet_address(address: std::net::SocketAddr) -> bool {
+    match address.ip() {
+        std::net::IpAddr::V4(ip) => ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]),
+        std::net::IpAddr::V6(ip) => ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+    }
+}
+pub(crate) fn binding_for(address: std::net::SocketAddr) -> Option<Binding> {
+    if !tailnet_address(address) {
+        return None;
+    }
     read(&path()?)
 }
-fn read(path: &Path) -> Option<Socks5Server> {
+pub(crate) fn socks_for(target: &str) -> Option<Socks5Server> {
+    binding_for(target.parse().ok()?).map(|binding| binding.server)
+}
+pub(crate) fn tcp_only() -> bool {
+    read(&match path() {
+        Some(path) => path,
+        None => return false,
+    })
+    .is_some_and(|binding| !binding.datagrams)
+}
+fn read(path: &Path) -> Option<Binding> {
     // A dead core must not leave a permanent proxy behind. A running service
     // refreshes this private descriptor every two seconds, including after GUI exit.
     if std::fs::metadata(path)
@@ -83,10 +106,13 @@ fn read(path: &Path) -> Option<Socks5Server> {
     {
         return None;
     }
-    Some(Socks5Server {
-        proxy: address.to_string(),
-        username: username.into(),
-        password: password.into(),
+    Some(Binding {
+        server: Socks5Server {
+            proxy: address.to_string(),
+            username: username.into(),
+            password: password.into(),
+        },
+        datagrams: value["datagrams"].as_bool().unwrap_or(false),
     })
 }
 
