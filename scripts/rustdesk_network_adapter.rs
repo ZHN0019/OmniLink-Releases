@@ -92,6 +92,16 @@ fn read(path: &Path) -> Option<Binding> {
         return None;
     }
     let value = private_json(path, 4096)?;
+    if let Some(expiry) = value.get("expires_at_unix") {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs();
+        let expiry = expiry.as_u64()?;
+        if expiry <= now || expiry > now.saturating_add(15) {
+            return None;
+        }
+    }
     let address = value["address"]
         .as_str()?
         .parse::<std::net::SocketAddr>()
@@ -143,6 +153,28 @@ mod tests {
                 std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
             }
             assert_eq!(read(&path).is_some(), valid);
+        }
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir(root);
+    }
+    #[test]
+    fn copying_a_descriptor_does_not_renew_its_embedded_expiry() {
+        let root =
+            std::env::temp_dir().join(format!("omnilink-expiry-test-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("descriptor.json");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        for (expiry, accepted) in [(now - 1, false), (now + 10, true), (now + 3600, false)] {
+            std::fs::write(&path,serde_json::json!({"address":"127.0.0.1:12345","username":"omnilink","password":"a".repeat(64),"datagrams":true,"expires_at_unix":expiry}).to_string()).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            assert_eq!(read(&path).is_some(), accepted);
         }
         let _ = std::fs::remove_file(path);
         let _ = std::fs::remove_dir(root);
