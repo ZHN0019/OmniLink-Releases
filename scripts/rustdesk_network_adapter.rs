@@ -44,12 +44,34 @@ fn path() -> Option<PathBuf> {
     let root = PathBuf::from(std::env::var_os("ProgramFiles")?).join("OmniLink/remote-engine");
     #[cfg(not(windows))]
     let root = PathBuf::from("/usr/lib/omnilink/remote-engine");
-    let host = private_json(&root.join("host.json"), 32768)?;
-    let profile = PathBuf::from(host["profile_directory"].as_str()?);
-    if !profile.is_absolute() {
-        return None;
+    if let Some(host) = private_json(&root.join("host.json"), 32768) {
+        let profile = PathBuf::from(host["profile_directory"].as_str()?);
+        if !profile.is_absolute() {
+            return None;
+        }
+        return Some(profile.join("embedded-network/native-engine.json"));
     }
-    Some(profile.join("embedded-network/native-engine.json"))
+    // Linux's root service drops to the logged-in desktop user for capture.
+    // That worker cannot read root-only host.json. Resolve its own profile;
+    // descriptor permissions, loopback endpoint and lease checks
+    // below still apply. Never expose the protected host credentials to it.
+    #[cfg(target_os = "linux")]
+    {
+        let config = match std::env::var_os("XDG_CONFIG_HOME") {
+            Some(directory) if !directory.is_empty() => PathBuf::from(directory),
+            _ => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
+        };
+        return user_descriptor(&config);
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn user_descriptor(config: &Path) -> Option<PathBuf> {
+    config
+        .is_absolute()
+        .then(|| config.join("com.omnilink.app/embedded-network/native-engine.json"))
 }
 
 pub(crate) struct Binding {
@@ -134,6 +156,15 @@ fn read(path: &Path) -> Option<Binding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_worker_uses_only_an_absolute_private_profile() {
+        assert!(user_descriptor(Path::new("relative-profile")).is_none());
+        let directory = std::env::temp_dir().join("omnilink-worker-config");
+        assert_eq!(
+            user_descriptor(&directory),
+            Some(directory.join("com.omnilink.app/embedded-network/native-engine.json"))
+        );
+    }
     #[test]
     fn descriptor_rejects_nonlocal_endpoints_and_malformed_credentials() {
         let root =

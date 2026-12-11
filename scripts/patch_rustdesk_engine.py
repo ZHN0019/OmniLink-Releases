@@ -97,6 +97,25 @@ with (args.source/'src/kcp_stream.rs').open('a',encoding='utf-8') as file:
 replace('src/rendezvous_mediator.rs', 'socket: Arc<tokio::net::UdpSocket>,',
         'socket: Arc<hbb_common::omnilink_udp::UdpSocket>,')
 
+# Upstream disables UDP by default for every custom rendezvous server. Enable
+# this default only while our authenticated, short-lived overlay lease exists;
+# an explicitly disabled user switch and ordinary destinations keep upstream
+# behavior. Do not persist a process transport policy into RustDesk settings.
+replace('src/common.rs', '''pub fn get_local_option(key: &str) -> String {
+    let v = LocalConfig::get_option(key);''', '''pub fn get_local_option(key: &str) -> String {
+    let v = LocalConfig::get_option(key);
+    if key == keys::OPTION_ENABLE_UDP_PUNCH && v.is_empty()
+        && hbb_common::omnilink_udp::managed_udp_enabled() {
+        return "Y".to_owned();
+    }''')
+
+replace('src/client.rs', '''        self.peer_relay =
+            config::option2bool("force-always-relay", &self.get_option("force-always-relay"))
+                || force_relay;''', '''        self.peer_relay = hbb_common::omnilink_udp::force_relay(
+            config::option2bool("force-always-relay", &self.get_option("force-always-relay")),
+            force_relay,
+        );''')
+
 # Direct access is exposed only by the authenticated userspace core. Opening the
 # embedded engine must never create an additional listener on the physical LAN.
 replace('src/rendezvous_mediator.rs',

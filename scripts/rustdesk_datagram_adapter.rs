@@ -13,6 +13,37 @@ use tokio::{
     sync::{watch, OnceCell},
 };
 
+/// A process-only policy, valid only for the current authenticated core lease.
+pub fn managed_udp_enabled() -> bool {
+    crate::omnilink_network::udp_enabled()
+}
+
+/// Old OmniLink relay URLs left a cached per-peer relay preference. An admitted
+/// automatic transport may ignore that cache, while an explicit relay request
+/// and every session without the live UDP lease retain upstream behavior.
+pub fn force_relay(saved: bool, explicit: bool) -> bool {
+    select_force_relay(saved, explicit, managed_udp_enabled())
+}
+fn select_force_relay(saved: bool, explicit: bool, managed_udp: bool) -> bool {
+    explicit || (saved && !managed_udp)
+}
+
+#[cfg(test)]
+mod relay_policy_tests {
+    #[test]
+    fn explicit_relay_wins_and_expired_managed_policy_restores_saved_preference() {
+        for saved in [false, true] {
+            for explicit in [false, true] {
+                assert_eq!(
+                    super::select_force_relay(saved, explicit, false),
+                    saved || explicit
+                );
+                assert_eq!(super::select_force_relay(saved, explicit, true), explicit);
+            }
+        }
+    }
+}
+
 struct Association {
     socket: NativeUdp,
     _control: TcpStream,
