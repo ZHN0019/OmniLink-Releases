@@ -78,6 +78,11 @@ pub(crate) fn tcp_only() -> bool {
     })
     .is_some_and(|binding| !binding.datagrams)
 }
+pub(crate) fn udp_enabled() -> bool {
+    path()
+        .and_then(|path| read(&path))
+        .is_some_and(|binding| binding.datagrams)
+}
 fn read(path: &Path) -> Option<Binding> {
     // A dead core must not leave a permanent proxy behind. A running service
     // refreshes this private descriptor every two seconds, including after GUI exit.

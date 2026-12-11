@@ -13,7 +13,7 @@ env:
   PYTHONUTF8: '1'
 jobs:
   bridge:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-engine]') || contains(github.event.head_commit.message, '[publish-engine]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-engine]')
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -29,29 +29,14 @@ jobs:
           path: engine
           persist-credentials: false
       - run: python3 scripts/patch_rustdesk_engine.py --source engine
-      - run: sudo apt-get update && sudo apt-get install -y clang libclang-dev libgtk-3-dev nasm ninja-build
-      - uses: dtolnay/rust-toolchain@1.75
-        with:
-          components: rustfmt
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: engine
-          shared-key: remote-engine-bridge
-          cache-on-failure: true
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.22.3'
-          channel: stable
-          cache: true
-      - name: Generate the pinned Flutter ABI bridge
+      - name: Verify unchanged native FFI surface
         working-directory: engine
-        run: |
-          cargo install cargo-expand --version 1.0.95 --locked
-          cargo install flutter_rust_bridge_codegen --version 1.80.1 --features uuid --locked
-          sed -i 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
-          cd flutter && flutter pub get && cd ..
-          flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
-      - name: Store generated bridge in component draft
+        run: git diff --exit-code -- src/flutter_ffi.rs
+      - name: Restore the exact successful bridge for this upstream revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/public_engine_build_exchange.py download-bridge --commit cb145a51c3a94a6ff9ff445f52518f179cc45121 --sha256 51a51700b6d4c371684c2bedd1e4f85193900d29f463bb09b402898e31304f92
+      - name: Bind verified bridge to this component build
         id: bridge-exchange
         env:
           GH_TOKEN: ${{ github.token }}
@@ -134,7 +119,7 @@ jobs:
         run: cargo build --locked --release --lib --features ${{ matrix.features }}
       - name: Package complete engine runtime and check ABI
         run: python scripts/package_remote_engine.py --source engine --platform ${{ matrix.platform }} --output engine-packages
-      - name: Store native package in component draft
+      - name: Store native package in private draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/public_engine_build_exchange.py upload-package --directory engine-packages

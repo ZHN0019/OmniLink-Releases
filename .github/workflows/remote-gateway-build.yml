@@ -1,0 +1,56 @@
+name: Embedded registration gateway
+on:
+  workflow_dispatch:
+  push:
+    branches: ['build/embedded-remote-engine']
+    paths: ['scripts/**', 'deploy/rendezvous-server/**', '.github/workflows/remote-gateway-build.yml']
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_RELEASE_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  PYTHONUTF8: '1'
+jobs:
+  build:
+    if: github.repository == 'ZHN0019/OmniLink-Releases' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-gateway]'))
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: windows-x86_64
+          - os: ubuntu-22.04
+            platform: linux-x86_64
+          - os: ubuntu-22.04-arm
+            platform: linux-aarch64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: rustdesk/rustdesk-server
+          ref: 73523b31cfd25d77dee862e6fc9f5e1fb5e485ef
+          submodules: true
+          path: gateway
+          persist-credentials: false
+      - name: Linux compiler dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libssl-dev
+      - uses: dtolnay/rust-toolchain@1.94.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gateway
+          shared-key: registration-gateway-${{ matrix.platform }}
+      - run: python scripts/patch_rustdesk_gateway.py --source gateway
+      - name: Compile pinned registration service
+        working-directory: gateway
+        run: cargo build --locked --release --bin hbbs
+      - name: Exercise real signalling with isolated synthetic peers
+        if: runner.os == 'Linux'
+        run: python3 scripts/test_rustdesk_gateway.py --binary gateway/target/release/hbbs
+      - name: Store unsigned component for developer verification and signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/public_gateway_build_exchange.py --source gateway --platform ${{ matrix.platform }}

@@ -26,6 +26,14 @@ with (args.source/'libs/hbb_common/src/lib.rs').open('a',encoding='utf-8') as fi
 replace('libs/hbb_common/src/config.rs', '    pub fn get_network_type() -> NetworkType {', '''    pub fn get_network_type() -> NetworkType {
         // Older local cores retain their authenticated TCP fallback.
         if crate::omnilink_network::tcp_only() { return NetworkType::ProxySocks; }''')
+replace('libs/hbb_common/src/config.rs','''    pub fn get_nat_type() -> i32 {
+''','''    pub fn get_nat_type() -> i32 {
+        // An admitted userspace overlay has no physical NAT mapping. The
+        // loopback SOCKS connection's source ports cannot classify this path.
+        if crate::omnilink_network::udp_enabled() {
+            return crate::rendezvous_proto::NatType::ASYMMETRIC as i32;
+        }
+''')
 replace('libs/hbb_common/src/socket_client.rs',
         'use tokio::net::{ToSocketAddrs, UdpSocket};',
         'use tokio::net::ToSocketAddrs;\nuse crate::omnilink_udp::UdpSocket;')

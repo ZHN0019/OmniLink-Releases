@@ -106,7 +106,7 @@ result=subprocess.run([str(executable),'--version'],capture_output=True,timeout=
 assert result.returncode==0 and b'1.5.3' in result.stdout,'Patched runtime version smoke test failed'
 result=subprocess.run([str(executable),'--tray'],capture_output=True,timeout=5,env=env)
 assert result.returncode==0,'Patched tray entry must exit without a resident process'
-metadata={'engine_version':'1.5.3-omnilink.5','platform':args.platform,'source_commit':'95cca3f661f635b3cc85c04935fe8d96d8f432ef','upstream_sha256':expected,'abi_exports_checked':len(required),'tray':'disabled','embedded_direct_access':'loopback-only','files':{str(p.relative_to(runtime)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in runtime.rglob('*') if p.is_file()}}
+metadata={'engine_version':'1.5.3-omnilink.6','platform':args.platform,'source_commit':'95cca3f661f635b3cc85c04935fe8d96d8f432ef','upstream_sha256':expected,'abi_exports_checked':len(required),'tray':'disabled','embedded_direct_access':'loopback-only','files':{str(p.relative_to(runtime)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in runtime.rglob('*') if p.is_file()}}
 (runtime/'omnilink-engine.json').write_text(json.dumps(metadata,indent=2),encoding='utf-8')
 license_file=next(p for p in source.iterdir() if p.name in ('LICENSE','LICENCE'))
 shutil.copy2(license_file,runtime/'LICENSE.RustDesk')
